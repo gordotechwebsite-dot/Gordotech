@@ -1,7 +1,17 @@
 import { useState, useEffect, useRef, useCallback, Suspense, useMemo, lazy } from 'react'
 import { Routes, Route, useNavigate, useParams, useLocation, Link } from 'react-router-dom'
 import './App.css'
+import ChristmasSnowfall from './components/ChristmasSnowfall'
 import { MapPin, Smartphone, Wrench, Shield, Star, ChevronRight, Phone, Clock, Instagram, MessageCircle, Zap, Award, X, Heart, ArrowLeft, TrendingUp, ChevronLeft, ZoomIn, Sun, Moon, Settings } from 'lucide-react'
+
+function ChristmasLogo({ className = 'h-12', alt = 'Gordotech' }: { className?: string; alt?: string }) {
+  return (
+    <>
+      <img src="/images/gordotech-navidad-dark.png" alt={alt} className={`${className} w-auto object-contain navidad-logo-dark`} />
+      <img src="/images/gordotech-navidad-light.png" alt={alt} className={`${className} w-auto object-contain navidad-logo-light`} />
+    </>
+  )
+}
 
 // GA4 WhatsApp click tracking
 declare global {
@@ -1373,17 +1383,15 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
           {/* Mobile header - logo centered */}
           <div className="flex md:hidden items-center justify-center h-16">
-            <button onClick={() => { clearProduct(); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className="flex items-center gap-2 cursor-pointer">
-              <img src="/images/gordotech-icon-white.png" alt="Gordotech - Ir al inicio" className="h-10 gordotech-logo-invert" />
-              <img src="/images/gordotech-text-logo.png" alt="Gordotech" className="h-7 gordotech-logo-invert" />
+            <button onClick={() => { clearProduct(); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className="flex items-center cursor-pointer">
+              <ChristmasLogo className="h-10" alt="Gordotech - Ir al inicio" />
             </button>
           </div>
 
           {/* Desktop header - logo centered */}
           <div className="hidden md:flex items-center justify-center h-20">
-            <button onClick={() => { clearProduct(); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className="flex items-center gap-3 cursor-pointer">
-              <img src="/images/gordotech-icon-white.png" alt="Gordotech - Ir al inicio" className="h-12 gordotech-logo-invert" />
-              <img src="/images/gordotech-text-logo.png" alt="Gordotech" className="h-8 gordotech-logo-invert" />
+            <button onClick={() => { clearProduct(); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className="flex items-center cursor-pointer">
+              <ChristmasLogo className="h-14" alt="Gordotech - Ir al inicio" />
             </button>
           </div>
         </div>
@@ -2255,9 +2263,8 @@ function PlanRetomaPage({ isDarkMode }: { isDarkMode: boolean }) {
               <ArrowLeft className="w-4 h-4" />
               Volver
             </button>
-            <button onClick={() => navigate('/')} className="flex items-center gap-2 cursor-pointer">
-              <img src="/images/gordotech-icon-white.png" alt="Gordotech" className="h-8 gordotech-logo-invert" />
-              <img src="/images/gordotech-text-logo.png" alt="Gordotech" className="h-6 gordotech-logo-invert" />
+            <button onClick={() => navigate('/')} className="flex items-center cursor-pointer">
+              <ChristmasLogo className="h-9 sm:h-10" alt="Gordotech" />
             </button>
             <div className="w-16" />
           </div>
@@ -2501,9 +2508,8 @@ function ReparacionPage({ isDarkMode }: { isDarkMode: boolean }) {
               <ArrowLeft className="w-4 h-4" />
               Volver
             </button>
-            <button onClick={() => navigate('/')} className="flex items-center gap-2 cursor-pointer">
-              <img src="/images/gordotech-icon-white.png" alt="Gordotech" className="h-8 gordotech-logo-invert" />
-              <img src="/images/gordotech-text-logo.png" alt="Gordotech" className="h-6 gordotech-logo-invert" />
+            <button onClick={() => navigate('/')} className="flex items-center cursor-pointer">
+              <ChristmasLogo className="h-9 sm:h-10" alt="Gordotech" />
             </button>
             <div className="w-16" />
           </div>
@@ -2786,9 +2792,8 @@ function SemiNuevosPage({ isDarkMode }: { isDarkMode: boolean }) {
               <ArrowLeft className="w-4 h-4" />
               Volver
             </button>
-            <button onClick={() => navigate('/')} className="flex items-center gap-2 cursor-pointer">
-              <img src="/images/gordotech-icon-white.png" alt="Gordotech" className="h-8 gordotech-logo-invert" />
-              <img src="/images/gordotech-text-logo.png" alt="Gordotech" className="h-6 gordotech-logo-invert" />
+            <button onClick={() => navigate('/')} className="flex items-center cursor-pointer">
+              <ChristmasLogo className="h-9 sm:h-10" alt="Gordotech" />
             </button>
             <div className="w-16" />
           </div>
@@ -3288,9 +3293,8 @@ function SucursalesPage({ isDarkMode }: { isDarkMode: boolean }) {
               <ArrowLeft className="w-4 h-4" />
               Volver
             </button>
-            <button onClick={() => navigate('/')} className="flex items-center gap-2 cursor-pointer">
-              <img src="/images/gordotech-icon-white.png" alt="Gordotech" className="h-8 gordotech-logo-invert" />
-              <img src="/images/gordotech-text-logo.png" alt="Gordotech" className="h-6 gordotech-logo-invert" />
+            <button onClick={() => navigate('/')} className="flex items-center cursor-pointer">
+              <ChristmasLogo className="h-9 sm:h-10" alt="Gordotech" />
             </button>
             <div className="w-16" />
           </div>
@@ -3574,8 +3578,7 @@ function CategoryPage({ onAdminClick, isDarkMode, setIsDarkMode }: { onAdminClic
           <div className="flex items-center justify-between h-16">
             <button onClick={() => navigate('/')} className="flex items-center gap-2">
               <ArrowLeft className="w-5 h-5 text-gray-400" />
-              <img src="/images/gordotech-icon-white.png" alt="Gordotech" className="h-8 gordotech-logo-invert" />
-              <img src="/images/gordotech-text-logo.png" alt="Gordotech" className="h-5 hidden sm:block gordotech-logo-invert" />
+              <ChristmasLogo className="h-8 sm:h-9" alt="Gordotech" />
             </button>
             <h1 className="text-lg lg:text-2xl font-bold" style={{ fontFamily: "'Bebas Neue', sans-serif", letterSpacing: '2px' }}>{categoryLabel}</h1>
             <div className="w-20" />
@@ -3824,6 +3827,7 @@ function App() {
 
   return (
     <>
+      <ChristmasSnowfall isDarkMode={isDarkMode} />
       <PopupOverlay />
       <Routes>
         <Route path="/plan-retoma" element={<PlanRetomaPage isDarkMode={isDarkMode} />} />
