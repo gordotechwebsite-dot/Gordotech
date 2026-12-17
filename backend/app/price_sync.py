@@ -112,12 +112,14 @@ def parse_sheet(csv_text: str) -> list[dict]:
 
             target_id = cell("id")
             price = parse_price(cell("precio"))
-            if not target_id or not price:
+            raw_name = cell("producto") or cell("equipo") or cell("nombre")
+            if not price or (not target_id and not raw_name):
                 continue
-            name = cell("producto") or cell("equipo") or cell("nombre") or target_id
+            name = raw_name or target_id
             color = cell("color")
             rows.append({
                 "row": index + 1,
+                "id_mode": True,
                 "target_id": target_id,
                 "name": name,
                 "storage": cell("almacenamiento"),
@@ -162,7 +164,10 @@ def build_plan(sheet_rows: list[dict], products: list[dict]) -> dict:
 
     for row in sheet_rows:
         target_id = (row.get("target_id") or "").strip().upper()
-        if target_id:
+        if row.get("id_mode") or target_id:
+            if not target_id:
+                skipped.append({**row, "reason": "falta el ID (usa P-<id> o V-<id>)"})
+                continue
             m = re.fullmatch(r"([PV])-(\d+)", target_id)
             if not m:
                 skipped.append({**row, "reason": f"ID invalido '{target_id}' (usa P-<id> o V-<id>)"})
