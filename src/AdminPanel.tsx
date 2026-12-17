@@ -2712,8 +2712,7 @@ function PriceSyncTab({ token }: { token: string }) {
       {plan && (
         <div className="space-y-6">
           <p className="text-gray-400 text-sm">
-            {plan.sheet_rows} filas leidas de la hoja (solo lectura; la hoja nunca se modifica). Los productos sin
-            "Nombre en la hoja de precios" no se tocan.
+            {plan.sheet_rows} filas leidas de la pestana "Pagina Web" (solo lectura; la hoja nunca se modifica). Cada fila se vincula por su columna ID.
           </p>
 
           <div className="bg-gray-900/50 border border-white/10 rounded-2xl p-5">
