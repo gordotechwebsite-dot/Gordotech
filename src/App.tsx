@@ -216,9 +216,16 @@ type MarqueeText = {
 }
 
 
+function isProductOutOfStock(product: { in_stock?: boolean; variants?: { active: boolean; in_stock?: boolean }[] }): boolean {
+  if (product.in_stock === false) return true
+  const activeVariants = (product.variants || []).filter(v => v.active)
+  if (activeVariants.length > 0 && activeVariants.every(v => v.in_stock === false)) return true
+  return false
+}
+
 // Get minimum price from product variants (returns { price, hasMultiple } or null)
-function getMinVariantPrice(product: { price?: string; variants?: { price: string; active: boolean }[] }) {
-  const variants = (product.variants || []).filter(v => v.active && v.price && v.price !== '-')
+function getMinVariantPrice(product: { price?: string; variants?: { price: string; active: boolean; in_stock?: boolean }[] }) {
+  const variants = (product.variants || []).filter(v => v.active && v.in_stock !== false && v.price && v.price !== '-')
   if (variants.length === 0) return null
   const parsePrice = (p: string) => parseInt((p || '0').replace(/\./g, '').replace(/[^\d]/g, ''), 10) || 0
   const prices = variants.map(v => ({ raw: v.price, parsed: parsePrice(v.price) })).filter(p => p.parsed > 0)
@@ -337,7 +344,8 @@ type Product = {
   description?: string
   sort_order?: number
   model_3d?: string
-  variants?: { id: number; product_id: number; storage: string; color: string; price: string; sort_order: number; active: boolean }[]
+  in_stock?: boolean
+  variants?: { id: number; product_id: number; storage: string; color: string; price: string; sort_order: number; active: boolean; in_stock?: boolean }[]
 }
 
 function generateSlug(name: string): string {
@@ -766,7 +774,7 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
   // Compute which colors are available for the selected storage
   const colorsForSelectedStorage = useMemo(() => {
     if (!selectedProduct || selectedProduct.condition === 'Semi-usado') return [] as string[]
-    const variants = (selectedProduct.variants || []).filter(v => v.active && v.price)
+    const variants = (selectedProduct.variants || []).filter(v => v.active && (v.price || v.in_stock === false))
     if (variants.length === 0) return selectedProduct.colors
     const selStorageLower = (selectedStorage || '').toLowerCase().trim()
     if (!selStorageLower) return selectedProduct.colors
@@ -787,7 +795,7 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
   // Auto-select first available color when storage changes and current color isn't available
   useEffect(() => {
     if (!selectedProduct || selectedProduct.condition === 'Semi-usado') return
-    const variants = (selectedProduct.variants || []).filter(v => v.active && v.price)
+    const variants = (selectedProduct.variants || []).filter(v => v.active && (v.price || v.in_stock === false))
     if (variants.length === 0 || colorsForSelectedStorage.length === 0) return
     if (selectedColor && !colorsForSelectedStorage.includes(selectedColor)) {
       setSelectedColor(colorsForSelectedStorage[0])
@@ -864,7 +872,8 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
             price: (p.price as string) || '',
             oldPrice: (p.old_price as string) || '',
             description: (p.description as string) || '',
-            variants: (p.variants as { id: number; product_id: number; storage: string; color: string; price: string; sort_order: number; active: boolean }[]) || [],
+            in_stock: p.in_stock !== false,
+            variants: (p.variants as { id: number; product_id: number; storage: string; color: string; price: string; sort_order: number; active: boolean; in_stock?: boolean }[]) || [],
           }))
           setApiProducts(mapped)
           preloadImages(mapped.map(p => p.image))
@@ -878,7 +887,8 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
             storageOptions: p.storage_options as string[],
             badge: (p.badge as string) || ((p.condition as string) === 'Nuevo' ? 'Nuevo' : null), available: p.available as string[],
             price: (p.price as string) || '', oldPrice: (p.old_price as string) || '', description: (p.description as string) || '',
-            variants: (p.variants as { id: number; product_id: number; storage: string; color: string; price: string; sort_order: number; active: boolean }[]) || [],
+            in_stock: p.in_stock !== false,
+            variants: (p.variants as { id: number; product_id: number; storage: string; color: string; price: string; sort_order: number; active: boolean; in_stock?: boolean }[]) || [],
           }))
           setRecommendedProducts(mapped)
           preloadImages(mapped.map(p => p.image))
@@ -892,7 +902,8 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
             storageOptions: p.storage_options as string[],
             badge: (p.badge as string) || ((p.condition as string) === 'Nuevo' ? 'Nuevo' : null), available: p.available as string[],
             price: (p.price as string) || '', oldPrice: (p.old_price as string) || '', description: (p.description as string) || '',
-            variants: (p.variants as { id: number; product_id: number; storage: string; color: string; price: string; sort_order: number; active: boolean }[]) || [],
+            in_stock: p.in_stock !== false,
+            variants: (p.variants as { id: number; product_id: number; storage: string; color: string; price: string; sort_order: number; active: boolean; in_stock?: boolean }[]) || [],
           }))
           setTrendingProducts(mapped)
           preloadImages(mapped.map(p => p.image))
@@ -1072,6 +1083,7 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
       badge: (data.badge as string) || ((data.condition as string) === 'Nuevo' ? 'Nuevo' : null), available: data.available as string[],
       price: (data.price as string) || '', oldPrice: (data.old_price as string) || '', description: (data.description as string) || '',
       model_3d: (data.model_3d as string) || '',
+      in_stock: data.in_stock !== false,
       variants,
     }
   }, [])
@@ -1100,8 +1112,9 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
             const hasMoreColorImages = Object.keys(fullProduct.color_images || {}).length > Object.keys(prev.color_images || {}).length
             const hasMoreStorage = (fullProduct.storageOptions || []).length > (prev.storageOptions || []).length
             const hasMoreColors = (fullProduct.colors || []).length > (prev.colors || []).length
-            if (hasMoreVariants || hasMoreColorImages || hasMoreStorage || hasMoreColors) {
-              return { ...prev, variants: fullProduct.variants || prev.variants, color_images: fullProduct.color_images || prev.color_images, storageOptions: fullProduct.storageOptions.length > 0 ? fullProduct.storageOptions : prev.storageOptions, colors: fullProduct.colors.length > 0 ? fullProduct.colors : prev.colors }
+            const stockChanged = fullProduct.in_stock !== prev.in_stock
+            if (hasMoreVariants || hasMoreColorImages || hasMoreStorage || hasMoreColors || stockChanged) {
+              return { ...prev, in_stock: fullProduct.in_stock, variants: fullProduct.variants || prev.variants, color_images: fullProduct.color_images || prev.color_images, storageOptions: fullProduct.storageOptions.length > 0 ? fullProduct.storageOptions : prev.storageOptions, colors: fullProduct.colors.length > 0 ? fullProduct.colors : prev.colors }
             }
             return prev // no new data, don't trigger re-render
           })
@@ -1299,6 +1312,7 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
             image: resolveImageUrl(p.image as string), images: ((p.images as string[]) || []).map(resolveImageUrl), colors: p.colors as string[], storageOptions: p.storage_options as string[],
             badge: (p.badge as string) || ((p.condition as string) === 'Nuevo' ? 'Nuevo' : null), available: p.available as string[],
             price: (p.price as string) || '', oldPrice: (p.old_price as string) || '', description: (p.description as string) || '',
+            in_stock: p.in_stock !== false,
           })))
         }
       } catch {
@@ -1548,7 +1562,7 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
                         <div key={`c${i}`} className="w-3 h-3 rounded-full border border-white/20" style={{ backgroundColor: resolveColor(color) }} />
                       ))}
                           </div>
-                          {(() => { const minV = getMinVariantPrice(product); const displayPrice = minV ? minV.price : product.price; const showDesde = minV?.hasMultiple; return product.condition !== 'Semi-usado' && displayPrice && displayPrice !== '-' ? (
+                          {(() => { if (isProductOutOfStock(product)) { return <p className="text-xs md:text-sm font-bold text-red-500 tracking-wide uppercase mb-1">AGOTADO</p> } const minV = getMinVariantPrice(product); const displayPrice = minV ? minV.price : product.price; const showDesde = minV?.hasMultiple; return product.condition !== 'Semi-usado' && displayPrice && displayPrice !== '-' ? (
                             <div className="mb-1">
                               {!minV && product.oldPrice && product.oldPrice !== '-' && (
                                 <p className="text-[10px] text-red-400 line-through">$ {product.oldPrice}</p>
@@ -1607,7 +1621,7 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
                         <div key={`c${i}`} className="w-2.5 h-2.5 rounded-full border border-white/20" style={{ backgroundColor: resolveColor(color) }} />
                       ))}
                     </div>
-                    {(() => { const minV = getMinVariantPrice(product); const displayPrice = minV ? minV.price : product.price; const showDesde = minV?.hasMultiple; return product.condition !== 'Semi-usado' && displayPrice && displayPrice !== '-' ? (
+                    {(() => { if (isProductOutOfStock(product)) { return <p className="text-xs font-bold text-red-500 tracking-wide uppercase mb-0.5">AGOTADO</p> } const minV = getMinVariantPrice(product); const displayPrice = minV ? minV.price : product.price; const showDesde = minV?.hasMultiple; return product.condition !== 'Semi-usado' && displayPrice && displayPrice !== '-' ? (
                       <div className="mb-0.5">
                         {!minV && product.oldPrice && product.oldPrice !== '-' && (
                           <p className="text-[9px] text-red-400 line-through">$ {product.oldPrice}</p>
@@ -1838,8 +1852,20 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
                 </div>
 
                 {/* Price - dynamic based on variant or base price (uses useMemo for instant updates) */}
-                {selectedProduct.condition !== 'Semi-usado' && (() => {
+                {(() => {
                   const variants = selectedProduct.variants || []
+                  const isSelectedOutOfStock = variants.length > 0
+                    ? (matchedVariant ? matchedVariant.in_stock === false : isProductOutOfStock(selectedProduct))
+                    : selectedProduct.in_stock === false
+                  if (isSelectedOutOfStock) {
+                    return (
+                      <div className="mb-6">
+                        <p className="text-2xl md:text-3xl font-bold text-red-500 tracking-wide uppercase" style={{ fontFamily: "'Bebas Neue', sans-serif", letterSpacing: '1.5px' }}>AGOTADO</p>
+                        <p className="text-xs text-gray-400 mt-1">Consúltanos por WhatsApp para verificar si te lo podemos conseguir</p>
+                      </div>
+                    )
+                  }
+                  if (selectedProduct.condition === 'Semi-usado') return null
                   if (variants.length > 0) {
                     if (matchedVariant && matchedVariant.price) {
                       return (
@@ -1872,12 +1898,18 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
                 })()}
 
                 {/* WhatsApp button */}
+                {(() => {
+                  const variants = selectedProduct.variants || []
+                  const isSelectedOutOfStock = variants.length > 0
+                    ? (matchedVariant ? matchedVariant.in_stock === false : isProductOutOfStock(selectedProduct))
+                    : selectedProduct.in_stock === false
+                  return (
                 <div className="space-y-3">
                   <button
                     onClick={() => setWhatsappCityModal(true)}
                     className="max-w-full px-6 py-3 bg-green-600/10 hover:bg-green-600 border border-green-600/30 hover:border-green-600 text-green-400 hover:text-white font-semibold rounded-2xl transition-all flex items-center justify-center text-base"
                   >
-                    {selectedProduct.condition === 'Semi-usado' ? 'Consulta tu Equipo/Precio/Estado de bateria/Capacidad en Tiempo real' : (selectedProduct.price && selectedProduct.price !== '-' ? 'Comprar por WhatsApp' : 'Consultar Precio por WhatsApp')}
+                    {isSelectedOutOfStock ? 'Consultar disponibilidad por WhatsApp' : (selectedProduct.condition === 'Semi-usado' ? 'Consulta tu Equipo/Precio/Estado de bateria/Capacidad en Tiempo real' : (selectedProduct.price && selectedProduct.price !== '-' ? 'Comprar por WhatsApp' : 'Consultar Precio por WhatsApp'))}
                   </button>
 
                   {/* WhatsApp City Selector Modal */}
@@ -1892,7 +1924,7 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
                           {([{ key: 'tunja' as const, label: 'Tunja', sublabel: 'Oporto Centro de Negocios' }, { key: 'duitama' as const, label: 'Duitama', sublabel: 'Pasaje Solano Local 102' }]).map(city => (
                             <a
                               key={city.key}
-                              href={`https://wa.me/${CITY_SOCIALS[city.key].whatsappNumber}?text=${encodeURIComponent(`Hola Gordotech ${city.label}! Me interesa el ${selectedProduct.name} (${displayCondition(selectedProduct.condition)})${selectedStorage ? ` - ${selectedStorage}` : ''}${selectedColor ? ` - ${selectedColor}` : ''}. ¿Tienen disponible y cuál es el precio?`)}`}
+                              href={`https://wa.me/${CITY_SOCIALS[city.key].whatsappNumber}?text=${encodeURIComponent(isSelectedOutOfStock ? `Hola Gordotech ${city.label}! Vi que el ${selectedProduct.name} (${displayCondition(selectedProduct.condition)})${selectedStorage ? ` - ${selectedStorage}` : ''}${selectedColor ? ` - ${selectedColor}` : ''} aparece agotado. ¿Me lo podrían conseguir o cuándo vuelve a estar disponible?` : `Hola Gordotech ${city.label}! Me interesa el ${selectedProduct.name} (${displayCondition(selectedProduct.condition)})${selectedStorage ? ` - ${selectedStorage}` : ''}${selectedColor ? ` - ${selectedColor}` : ''}. ¿Tienen disponible y cuál es el precio?`)}`}
                               target="_blank"
                               rel="noopener noreferrer"
                               onClick={() => { trackWhatsAppClick(city.label, 'producto', selectedProduct.name); setWhatsappCityModal(false) }}
@@ -1909,7 +1941,7 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
                             </a>
                           ))}
                           <a
-                            href={`https://wa.me/573213815465?text=${encodeURIComponent(`Hola Clínica de Celulares! Me interesa el ${selectedProduct.name} (${displayCondition(selectedProduct.condition)})${selectedStorage ? ` - ${selectedStorage}` : ''}${selectedColor ? ` - ${selectedColor}` : ''}. ¿Tienen disponible y cuál es el precio?`)}`}
+                            href={`https://wa.me/573213815465?text=${encodeURIComponent(isSelectedOutOfStock ? `Hola Clínica de Celulares! Vi que el ${selectedProduct.name} (${displayCondition(selectedProduct.condition)})${selectedStorage ? ` - ${selectedStorage}` : ''}${selectedColor ? ` - ${selectedColor}` : ''} aparece agotado. ¿Me lo podrían conseguir o cuándo vuelve a estar disponible?` : `Hola Clínica de Celulares! Me interesa el ${selectedProduct.name} (${displayCondition(selectedProduct.condition)})${selectedStorage ? ` - ${selectedStorage}` : ''}${selectedColor ? ` - ${selectedColor}` : ''}. ¿Tienen disponible y cuál es el precio?`)}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={() => { trackWhatsAppClick('Clinica de Celulares', 'producto', selectedProduct.name); setWhatsappCityModal(false) }}
@@ -1932,6 +1964,8 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
                     </div>
                   )}
                 </div>
+                  )
+                })()}
               </div>
             </div>
 
@@ -1962,7 +1996,7 @@ function Store({ onAdminClick, productSlug, productId, initialProduct, isDarkMod
                                 <div key={`c${i}`} className="w-3 h-3 rounded-full border border-white/20" style={{ backgroundColor: resolveColor(color) }} />
                               ))}
                                                         </div>
-                                                        {(() => { const minV = getMinVariantPrice(product); const displayPrice = minV ? minV.price : product.price; const showDesde = minV?.hasMultiple; return product.condition !== 'Semi-usado' && displayPrice && displayPrice !== '-' ? (
+                                                        {(() => { if (isProductOutOfStock(product)) { return <p className="text-xs md:text-sm font-bold text-red-500 tracking-wide uppercase mb-1">AGOTADO</p> } const minV = getMinVariantPrice(product); const displayPrice = minV ? minV.price : product.price; const showDesde = minV?.hasMultiple; return product.condition !== 'Semi-usado' && displayPrice && displayPrice !== '-' ? (
                                                           <div className="mb-1">
                                                             {!minV && product.oldPrice && product.oldPrice !== '-' && (
                                                               <p className="text-[10px] text-red-400 line-through">$ {product.oldPrice}</p>
@@ -2649,6 +2683,7 @@ function SemiNuevosPage({ isDarkMode }: { isDarkMode: boolean }) {
               colors: p.colors as string[], storageOptions: p.storage_options as string[],
               badge: (p.badge as string) || ((p.condition as string) === 'Nuevo' ? 'Nuevo' : null), available: p.available as string[],
               price: (p.price as string) || '', oldPrice: (p.old_price as string) || '', description: (p.description as string) || '',
+              in_stock: p.in_stock !== false,
             }))
             setSemiProducts(mapped)
             preloadImages(mapped.map(p => p.image))
@@ -3478,6 +3513,7 @@ function CategoryPage({ onAdminClick, isDarkMode, setIsDarkMode }: { onAdminClic
             storageOptions: p.storage_options as string[], badge: (p.badge as string) || ((p.condition as string) === 'Nuevo' ? 'Nuevo' : null),
             available: p.available as string[], price: (p.price as string) || '',
             oldPrice: (p.old_price as string) || '', description: (p.description as string) || '',
+            in_stock: p.in_stock !== false,
             variants: (p.variants as Product['variants']) || [],
           }))
           setAllProducts(mapped)
@@ -3617,7 +3653,7 @@ function CategoryPage({ onAdminClick, isDarkMode, setIsDarkMode }: { onAdminClic
                         <div key={`c${i}`} className="w-3 h-3 rounded-full border border-white/20" style={{ backgroundColor: resolveColor(color) }} />
                       ))}
                     </div>
-                    {(() => { const minV = getMinVariantPrice(product); const displayPrice = minV ? minV.price : product.price; const showDesde = minV?.hasMultiple; return product.condition !== 'Semi-usado' && displayPrice && displayPrice !== '-' ? (
+                    {(() => { if (isProductOutOfStock(product)) { return <p className="text-xs md:text-sm font-bold text-red-500 tracking-wide uppercase mb-1">AGOTADO</p> } const minV = getMinVariantPrice(product); const displayPrice = minV ? minV.price : product.price; const showDesde = minV?.hasMultiple; return product.condition !== 'Semi-usado' && displayPrice && displayPrice !== '-' ? (
                       <div className="mb-1">
                         {!minV && product.oldPrice && product.oldPrice !== '-' && (
                           <p className="text-[10px] text-red-400 line-through">$ {product.oldPrice}</p>

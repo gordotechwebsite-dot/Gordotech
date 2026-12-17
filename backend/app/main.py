@@ -351,6 +351,7 @@ def row_to_variant(row):
         "price": row["price"] or "",
         "sort_order": row["sort_order"],
         "active": bool(row["active"]),
+        "in_stock": bool(row["in_stock"]) if "in_stock" in row.keys() else True,
     }
 
 async def get_variants_for_product(db, product_id: int) -> list:
@@ -414,6 +415,7 @@ def row_to_product(row):
         "sort_order": row["sort_order"],
         "model_3d": row["model_3d"] if "model_3d" in keys else "",
         "sheet_name": row["sheet_name"] if "sheet_name" in keys else "",
+        "in_stock": bool(row["in_stock"]) if "in_stock" in keys else True,
         "variants": [],  # populated separately
     }
 
@@ -1672,17 +1674,42 @@ async def apply_price_updates(updates: list[dict]) -> int:
         return 0
     db = await aiosqlite.connect(DB_PATH)
     try:
+        now = datetime.utcnow().isoformat()
         for update in updates:
+            price_val = update.get("new_price", update.get("new", ""))
+            in_stock = update.get("new_in_stock")
             if update["variant_id"]:
-                await db.execute(
-                    "UPDATE product_variants SET price = ? WHERE id = ?",
-                    (update["new"], update["variant_id"])
-                )
+                if price_val and in_stock is not None:
+                    await db.execute(
+                        "UPDATE product_variants SET price = ?, in_stock = ? WHERE id = ?",
+                        (price_val, int(bool(in_stock)), update["variant_id"])
+                    )
+                elif in_stock is not None:
+                    await db.execute(
+                        "UPDATE product_variants SET in_stock = ? WHERE id = ?",
+                        (int(bool(in_stock)), update["variant_id"])
+                    )
+                elif price_val:
+                    await db.execute(
+                        "UPDATE product_variants SET price = ? WHERE id = ?",
+                        (price_val, update["variant_id"])
+                    )
             else:
-                await db.execute(
-                    "UPDATE products SET price = ?, updated_at = ? WHERE id = ?",
-                    (update["new"], datetime.utcnow().isoformat(), update["product_id"])
-                )
+                if price_val and in_stock is not None:
+                    await db.execute(
+                        "UPDATE products SET price = ?, in_stock = ?, updated_at = ? WHERE id = ?",
+                        (price_val, int(bool(in_stock)), now, update["product_id"])
+                    )
+                elif in_stock is not None:
+                    await db.execute(
+                        "UPDATE products SET in_stock = ?, updated_at = ? WHERE id = ?",
+                        (int(bool(in_stock)), now, update["product_id"])
+                    )
+                elif price_val:
+                    await db.execute(
+                        "UPDATE products SET price = ?, updated_at = ? WHERE id = ?",
+                        (price_val, now, update["product_id"])
+                    )
         await db.commit()
         return len(updates)
     finally:
