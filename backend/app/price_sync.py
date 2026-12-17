@@ -5,8 +5,10 @@ updates for products that already exist in the catalog. Products, variants,
 colors and storages are never created or deleted here - a row that cannot be
 resolved against the catalog is reported and ignored.
 
-A product takes part in the sync only when its `sheet_name` matches the first
-column of the sheet (several names can be separated by `;`).
+Supports two sheet formats:
+- ID-based (`Pagina Web` tab): columns `ID | Categoria | Condicion | Producto | Almacenamiento | Color | Precio`,
+  where `ID` is `P-<product_id>` for single-price products or `V-<variant_id>` for variants.
+- Legacy name-based: columns `Equipo | Almacenamiento | Color | Precio`, matching `products.sheet_name`.
 """
 
 import csv
@@ -14,10 +16,15 @@ import io
 import os
 import re
 import unicodedata
+from urllib.parse import quote
 
 SHEET_ID = os.environ.get("PRICE_SHEET_ID", "1n3XZBGDh41WvZ4KNE4c-7CCVtSNLId00XxniLSrMxsU")
-SHEET_GID = os.environ.get("PRICE_SHEET_GID", "0")
-SHEET_CSV_URL = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&gid={SHEET_GID}"
+SHEET_NAME = os.environ.get("PRICE_SHEET_NAME", "Pagina Web")
+SHEET_GID = os.environ.get("PRICE_SHEET_GID", "")
+if SHEET_GID:
+    SHEET_CSV_URL = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&gid={SHEET_GID}"
+else:
+    SHEET_CSV_URL = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&sheet={quote(SHEET_NAME)}"
 
 SYNC_INTERVAL_SECONDS = int(os.environ.get("PRICE_SYNC_INTERVAL", "900"))
 # The container autostops when idle, so the first sync runs right after boot.
@@ -91,8 +98,36 @@ def storage_matches(sheet_storage: str, variant_storage: str, sheet_name: str) -
 def parse_sheet(csv_text: str) -> list[dict]:
     rows = []
     reader = csv.reader(io.StringIO(csv_text))
+    header = None
+    col_map: dict[str, int] = {}
     for index, raw in enumerate(reader):
-        if index == 0 or len(raw) < 4:
+        if index == 0:
+            header = [normalize(cell.lstrip("\ufeff")) for cell in raw]
+            col_map = {name: i for i, name in enumerate(header) if name}
+            continue
+        if "id" in col_map and "precio" in col_map:
+            def cell(key: str) -> str:
+                idx = col_map.get(key)
+                return raw[idx].strip() if idx is not None and idx < len(raw) else ""
+
+            target_id = cell("id")
+            price = parse_price(cell("precio"))
+            raw_name = cell("producto") or cell("equipo") or cell("nombre")
+            if not price or (not target_id and not raw_name):
+                continue
+            name = raw_name or target_id
+            color = cell("color")
+            rows.append({
+                "row": index + 1,
+                "id_mode": True,
+                "target_id": target_id,
+                "name": name,
+                "storage": cell("almacenamiento"),
+                "colors": [c.strip() for c in color.split(",") if c.strip()],
+                "price": price,
+            })
+            continue
+        if len(raw) < 4:
             continue
         name, storage, color, price = raw[0], raw[1], raw[2], raw[3]
         if not name.strip() or not parse_price(price):
@@ -113,16 +148,71 @@ def sheet_names_of(product: dict) -> list[str]:
 
 def build_plan(sheet_rows: list[dict], products: list[dict]) -> dict:
     """Translate sheet rows into price updates against the current catalog."""
+    products_by_id = {p["id"]: p for p in products}
+    variants_by_id: dict[int, tuple[dict, dict]] = {}
     by_sheet_name: dict[str, list[dict]] = {}
     for product in products:
         for name in sheet_names_of(product):
             by_sheet_name.setdefault(name, []).append(product)
+        for variant in (product.get("variants") or []):
+            if variant.get("active", True):
+                variants_by_id[variant["id"]] = (product, variant)
 
     updates: list[dict] = []
     skipped: list[dict] = []
     single_price_rows: dict[int, list[dict]] = {}
 
     for row in sheet_rows:
+        target_id = (row.get("target_id") or "").strip().upper()
+        if row.get("id_mode") or target_id:
+            if not target_id:
+                skipped.append({**row, "reason": "falta el ID (usa P-<id> o V-<id>)"})
+                continue
+            m = re.fullmatch(r"([PV])-(\d+)", target_id)
+            if not m:
+                skipped.append({**row, "reason": f"ID invalido '{target_id}' (usa P-<id> o V-<id>)"})
+                continue
+            kind_code, num_str = m.group(1), m.group(2)
+            num_id = int(num_str)
+            if kind_code == "P":
+                product = products_by_id.get(num_id)
+                if not product:
+                    skipped.append({**row, "reason": f"ID {target_id} no encontrado en la pagina"})
+                    continue
+                active_variants = [v for v in (product.get("variants") or []) if v.get("active", True)]
+                if active_variants:
+                    skipped.append({**row, "reason": f"{product['name']}: tiene variantes, usa su ID V-..."})
+                    continue
+                updates.append({
+                    "kind": "product",
+                    "product_id": product["id"],
+                    "product_name": product["name"],
+                    "variant_id": None,
+                    "storage": row["storage"],
+                    "color": "",
+                    "current": (product.get("price") or "").strip(),
+                    "new": format_price(row["price"]),
+                    "row": row["row"],
+                })
+            else:
+                pair = variants_by_id.get(num_id)
+                if not pair:
+                    skipped.append({**row, "reason": f"ID {target_id} no encontrado en la pagina"})
+                    continue
+                product, variant = pair
+                updates.append({
+                    "kind": "variant",
+                    "product_id": product["id"],
+                    "product_name": product["name"],
+                    "variant_id": variant["id"],
+                    "storage": variant["storage"],
+                    "color": variant["color"],
+                    "current": (variant.get("price") or "").strip(),
+                    "new": format_price(row["price"]),
+                    "row": row["row"],
+                })
+            continue
+
         matched = by_sheet_name.get(normalize(row["name"]), [])
         if not matched:
             skipped.append({**row, "reason": "no esta publicado en la pagina"})
