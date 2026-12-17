@@ -56,6 +56,7 @@ async def init_db():
             old_price TEXT DEFAULT '',
             color_images TEXT NOT NULL DEFAULT '{}',
             sheet_name TEXT NOT NULL DEFAULT '',
+            in_stock INTEGER NOT NULL DEFAULT 1,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
@@ -96,6 +97,12 @@ async def init_db():
         await db.execute("SELECT sheet_name FROM products LIMIT 1")
     except Exception:
         await db.execute("ALTER TABLE products ADD COLUMN sheet_name TEXT NOT NULL DEFAULT ''")
+
+    # Migration: add in_stock column to products if missing
+    try:
+        await db.execute("SELECT in_stock FROM products LIMIT 1")
+    except Exception:
+        await db.execute("ALTER TABLE products ADD COLUMN in_stock INTEGER NOT NULL DEFAULT 1")
 
     
     # Model bubbles table
@@ -254,10 +261,17 @@ async def init_db():
             price TEXT NOT NULL DEFAULT '',
             sort_order INTEGER DEFAULT 0,
             active INTEGER NOT NULL DEFAULT 1,
+            in_stock INTEGER NOT NULL DEFAULT 1,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
         )
     """)
+
+    # Migration: add in_stock column to product_variants if missing
+    try:
+        await db.execute("SELECT in_stock FROM product_variants LIMIT 1")
+    except Exception:
+        await db.execute("ALTER TABLE product_variants ADD COLUMN in_stock INTEGER NOT NULL DEFAULT 1")
     
     await db.commit()
     await db.close()

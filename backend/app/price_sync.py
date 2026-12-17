@@ -69,6 +69,15 @@ def format_price(amount: int) -> str:
     return f"{amount:,}".replace(",", ".")
 
 
+def parse_available(value: str) -> bool | None:
+    norm = normalize(value)
+    if norm in ("no", "n", "0", "false", "agotado", "agotada"):
+        return False
+    if norm in ("", "si", "s", "1", "true", "disponible", "yes"):
+        return True
+    return None
+
+
 def colors_match(sheet_color: str, variant_color: str) -> bool:
     a, b = normalize(sheet_color), normalize(variant_color)
     if a == b:
@@ -113,7 +122,12 @@ def parse_sheet(csv_text: str) -> list[dict]:
             target_id = cell("id")
             price = parse_price(cell("precio"))
             raw_name = cell("producto") or cell("equipo") or cell("nombre")
-            if not price or (not target_id and not raw_name):
+            has_disponible = "disponible" in col_map
+            raw_disp = cell("disponible") if has_disponible else ""
+            in_stock = parse_available(raw_disp) if has_disponible else None
+            if not target_id and not raw_name:
+                continue
+            if not price and not raw_disp:
                 continue
             name = raw_name or target_id
             color = cell("color")
@@ -125,6 +139,8 @@ def parse_sheet(csv_text: str) -> list[dict]:
                 "storage": cell("almacenamiento"),
                 "colors": [c.strip() for c in color.split(",") if c.strip()],
                 "price": price,
+                "in_stock": in_stock,
+                "raw_disponible": raw_disp if has_disponible else None,
             })
             continue
         if len(raw) < 4:
@@ -168,6 +184,9 @@ def build_plan(sheet_rows: list[dict], products: list[dict]) -> dict:
             if not target_id:
                 skipped.append({**row, "reason": "falta el ID (usa P-<id> o V-<id>)"})
                 continue
+            if row.get("raw_disponible") and row.get("in_stock") is None:
+                skipped.append({**row, "reason": f"valor invalido en Disponible: '{row['raw_disponible']}' (usa SI o NO)"})
+                continue
             m = re.fullmatch(r"([PV])-(\d+)", target_id)
             if not m:
                 skipped.append({**row, "reason": f"ID invalido '{target_id}' (usa P-<id> o V-<id>)"})
@@ -183,6 +202,10 @@ def build_plan(sheet_rows: list[dict], products: list[dict]) -> dict:
                 if active_variants:
                     skipped.append({**row, "reason": f"{product['name']}: tiene variantes, usa su ID V-..."})
                     continue
+                cur_price = (product.get("price") or "").strip()
+                new_price = format_price(row["price"]) if row["price"] else ""
+                cur_stock = bool(product.get("in_stock", True))
+                new_stock = row["in_stock"] if row.get("in_stock") is not None else cur_stock
                 updates.append({
                     "kind": "product",
                     "product_id": product["id"],
@@ -190,8 +213,12 @@ def build_plan(sheet_rows: list[dict], products: list[dict]) -> dict:
                     "variant_id": None,
                     "storage": row["storage"],
                     "color": "",
-                    "current": (product.get("price") or "").strip(),
-                    "new": format_price(row["price"]),
+                    "current": cur_price if cur_stock else "AGOTADO",
+                    "current_price": cur_price,
+                    "new": (new_price or cur_price) if new_stock else "AGOTADO",
+                    "new_price": new_price,
+                    "current_in_stock": cur_stock,
+                    "new_in_stock": new_stock,
                     "row": row["row"],
                 })
             else:
@@ -200,6 +227,10 @@ def build_plan(sheet_rows: list[dict], products: list[dict]) -> dict:
                     skipped.append({**row, "reason": f"ID {target_id} no encontrado en la pagina"})
                     continue
                 product, variant = pair
+                cur_price = (variant.get("price") or "").strip()
+                new_price = format_price(row["price"]) if row["price"] else ""
+                cur_stock = bool(variant.get("in_stock", True))
+                new_stock = row["in_stock"] if row.get("in_stock") is not None else cur_stock
                 updates.append({
                     "kind": "variant",
                     "product_id": product["id"],
@@ -207,8 +238,12 @@ def build_plan(sheet_rows: list[dict], products: list[dict]) -> dict:
                     "variant_id": variant["id"],
                     "storage": variant["storage"],
                     "color": variant["color"],
-                    "current": (variant.get("price") or "").strip(),
-                    "new": format_price(row["price"]),
+                    "current": cur_price if cur_stock else "AGOTADO",
+                    "current_price": cur_price,
+                    "new": (new_price or cur_price) if new_stock else "AGOTADO",
+                    "new_price": new_price,
+                    "current_in_stock": cur_stock,
+                    "new_in_stock": new_stock,
                     "row": row["row"],
                 })
             continue
@@ -298,7 +333,7 @@ def build_plan(sheet_rows: list[dict], products: list[dict]) -> dict:
 
     changes, needs_review, unchanged = [], [], []
     for group in by_target.values():
-        if len({u["new"] for u in group}) > 1:
+        if len({(u.get("new_price", u["new"]), u.get("new_in_stock")) for u in group}) > 1:
             rows = ", ".join(str(u["row"]) for u in group)
             skipped.append({
                 "row": group[0]["row"],
@@ -306,15 +341,21 @@ def build_plan(sheet_rows: list[dict], products: list[dict]) -> dict:
                 "storage": group[0]["storage"],
                 "colors": [group[0]["color"]] if group[0]["color"] else [],
                 "price": 0,
-                "reason": f"filas {rows} de la hoja dan precios distintos para la misma variante",
+                "reason": f"filas {rows} de la hoja dan valores distintos para la misma variante",
             })
             continue
         update = group[0]
-        current = parse_price(update["current"])
-        new = parse_price(update["new"])
-        if current == new:
+        current = parse_price(update.get("current_price", update["current"]))
+        new = parse_price(update.get("new_price", update["new"]))
+        price_changed = bool(new and current != new)
+        stock_changed = (
+            update.get("new_in_stock") is not None
+            and update.get("current_in_stock") is not None
+            and update["new_in_stock"] != update["current_in_stock"]
+        )
+        if not price_changed and not stock_changed:
             unchanged.append(update)
-        elif current and abs(new - current) / current > MAX_RELATIVE_CHANGE:
+        elif price_changed and current and abs(new - current) / current > MAX_RELATIVE_CHANGE:
             needs_review.append(update)
         else:
             changes.append(update)
