@@ -600,3 +600,61 @@ button, a, [role="button"], input, select, textarea {
   background: linear-gradient(90deg, rgba(0,0,0,0.03) 25%, rgba(0,0,0,0.06) 50%, rgba(0,0,0,0.03) 75%);
   background-size: 800px 100%;
 }
+
+/* ============================================================
+   CHRISTMAS SEASON - Transparent Logo & Snowfall Overlay
+   ============================================================ */
+.navidad-logo-light {
+  display: none;
+}
+
+.light-mode .navidad-logo-dark {
+  display: none;
+}
+
+.light-mode .navidad-logo-light {
+  display: block;
+}
+
+@keyframes christmas-snow-drop {
+  0% {
+    transform: translate3d(0, -40px, 0);
+  }
+  100% {
+    transform: translate3d(0, 108vh, 0);
+  }
+}
+
+@keyframes christmas-snow-sway {
+  0%, 100% {
+    transform: translate3d(-14px, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(14px, 0, 0) rotate(180deg);
+  }
+}
+
+.christmas-snowflake-drop {
+  position: absolute;
+  top: -30px;
+  will-change: transform;
+  animation-name: christmas-snow-drop;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.christmas-snowflake-sway {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+  animation-name: christmas-snow-sway;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .christmas-snowfall {
+    display: none;
+  }
+}
